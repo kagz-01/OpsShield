@@ -1,5 +1,6 @@
 from pydantic import BaseModel
-from typing import Optional
+from typing import Optional, List
+from datetime import datetime
 
 class ArtifactBase(BaseModel):
     image_hash: str
@@ -19,6 +20,26 @@ class ArtifactResponse(ArtifactBase):
     is_valid: bool
     blockchain_tx_hash: Optional[str] = None
     provenance_url: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+class AlertIngest(BaseModel):
+    priority: str
+    rule: str
+    output: str
+    source: str
+    hostname: str
+    time: Optional[str] = None
+
+class AlertView(BaseModel):
+    id: int
+    priority: str
+    rule: str
+    output: str
+    source: str
+    hostname: str
+    event_time: datetime
 
     class Config:
         from_attributes = True

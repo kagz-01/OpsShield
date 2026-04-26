@@ -5,7 +5,8 @@ from typing import List
 
 from src.core.database import engine, Base, get_db
 from src.models.artifact import ArtifactModel
-from src.api.schemas import ArtifactCreate, ArtifactResponse
+from src.models.alert import AlertModel
+from src.api.schemas import ArtifactCreate, ArtifactResponse, AlertIngest, AlertView
 from src.core.blockchain import blockchain_service
 
 # Create tables
@@ -86,3 +87,21 @@ def get_artifact(image_hash: str, db: Session = Depends(get_db)):
     if not artifact:
         raise HTTPException(status_code=404, detail="Artifact not found")
     return artifact
+
+@app.post("/alerts/")
+def ingest_alert(alert: AlertIngest, db: Session = Depends(get_db)):
+    new_alert = AlertModel(
+        priority=alert.priority,
+        rule=alert.rule,
+        output=alert.output,
+        source=alert.source,
+        hostname=alert.hostname
+    )
+    db.add(new_alert)
+    db.commit()
+    db.refresh(new_alert)
+    return {"status": "Alert Ingested", "id": new_alert.id}
+
+@app.get("/alerts/", response_model=List[AlertView])
+def list_alerts(limit: int = 50, db: Session = Depends(get_db)):
+    return db.query(AlertModel).order_by(AlertModel.event_time.desc()).limit(limit).all()

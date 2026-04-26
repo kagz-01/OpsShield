@@ -10,13 +10,17 @@ import {
 
 export default async function Home() {
   let artifacts = [];
+  let alerts = [];
   try {
-    const res = await fetch('http://127.0.0.1:8000/artifacts/', { cache: 'no-store' });
-    if (res.ok) {
-      artifacts = await res.json();
-    }
+    const [artifactsRes, alertsRes] = await Promise.all([
+      fetch('http://127.0.0.1:8000/artifacts/', { cache: 'no-store' }),
+      fetch('http://127.0.0.1:8000/alerts/', { cache: 'no-store' })
+    ]);
+    
+    if (artifactsRes.ok) artifacts = await artifactsRes.json();
+    if (alertsRes.ok) alerts = await alertsRes.json();
   } catch (error) {
-    console.error("Failed to fetch artifacts:", error);
+    console.error("Failed to fetch dashboard data:", error);
   }
 
   return (
@@ -36,9 +40,9 @@ export default async function Home() {
       {/* Stats Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         {[
-          { label: 'Security Score', value: '98/100', icon: ShieldCheck, color: 'text-green-500' },
+          { label: 'Security Score', value: (100 - alerts.length * 2).toString() + '/100', icon: ShieldCheck, color: 'text-green-500' },
           { label: 'Active Artifacts', value: artifacts.length.toString(), icon: Fingerprint, color: 'text-primary' },
-          { label: 'Critical Vulns', value: '0', icon: AlertTriangle, color: 'text-slate-500' },
+          { label: 'Critical Vulns', value: alerts.filter((a: any) => a.priority === 'Critical' || a.priority === 'Emergency').length.toString(), icon: AlertTriangle, color: 'text-slate-500' },
           { label: 'Recent Proofs', value: artifacts.filter((a: any) => a.blockchain_tx_hash).length.toString(), icon: Clock, color: 'text-amber-500' },
         ].map((stat) => (
           <div key={stat.label} className="glass p-6 rounded-2xl border border-white/5 space-y-4">
@@ -113,24 +117,25 @@ export default async function Home() {
 
         {/* Threat Intelligence / Alerts */}
         <div className="glass rounded-2xl border border-white/5 p-6 space-y-6">
-          <h2 className="text-lg font-bold text-white">Threat Intelligence</h2>
-          <div className="space-y-4">
-            {[
-              { title: 'New CVE detected in Node.js', severity: 'High', time: '10m ago' },
-              { title: 'Anomalous Syscall in auth-svc', severity: 'Critical', time: '3h ago' },
-              { title: 'Dependency update available', severity: 'Low', time: '1d ago' },
-            ].map((alert, i) => (
-              <div key={i} className="flex items-start space-x-4 p-3 rounded-xl hover:bg-white/5 transition-colors border border-transparent hover:border-white/5">
-                <div className={`mt-1 w-2 h-2 rounded-full shrink-0 ${
-                  alert.severity === 'Critical' ? 'bg-danger animate-pulse' : 
-                  alert.severity === 'High' ? 'bg-amber-500' : 'bg-slate-500'
-                }`} />
-                <div>
-                  <p className="text-sm font-medium text-slate-200">{alert.title}</p>
-                  <p className="text-xs text-slate-500">{alert.time} • Severity: {alert.severity}</p>
+          <h2 className="text-lg font-bold text-white">Runtime Alerts (Falco)</h2>
+          <div className="space-y-4 max-h-[500px] overflow-y-auto pr-2 custom-scrollbar">
+            {alerts.length === 0 ? (
+              <p className="text-sm text-slate-500 text-center py-4">No active threats detected.</p>
+            ) : (
+              alerts.map((alert: any) => (
+                <div key={alert.id} className="flex items-start space-x-4 p-3 rounded-xl hover:bg-white/5 transition-colors border border-white/5">
+                  <div className={`mt-1 w-2 h-2 rounded-full shrink-0 ${
+                    ['Emergency', 'Alert', 'Critical'].includes(alert.priority) ? 'bg-danger animate-pulse' : 
+                    ['Error', 'Warning'].includes(alert.priority) ? 'bg-amber-500' : 'bg-slate-500'
+                  }`} />
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-slate-200 truncate">{alert.rule}</p>
+                    <p className="text-[10px] text-slate-500 leading-tight mt-1">{alert.output}</p>
+                    <p className="text-[10px] text-primary mt-2 font-bold uppercase tracking-tighter">{alert.priority} • {alert.hostname}</p>
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
           <button className="w-full py-2 bg-white/5 hover:bg-white/10 rounded-lg text-sm text-slate-400 transition-colors">
             Configure Threat Feed
