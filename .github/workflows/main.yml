@@ -1,0 +1,72 @@
+name: OpsShield Security Pipeline
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  id-token: write   # Required for Sigstore keyless signing
+  contents: read    # Required for checkout
+
+jobs:
+  security-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Run Semgrep (SAST)
+        run: |
+          python3 -m pip install semgrep
+          semgrep --config auto --error .
+
+      - name: Run Trufflehog (Secrets)
+        uses: trufflesecurity/trufflehog@main
+        with:
+          path: ./
+          base: ${{ github.event.repository.default_branch }}
+          head: HEAD
+          extra_args: --debug --only-verified
+
+      - name: Run Trivy (SCA & Config)
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'fs'
+          ignore-unfixed: true
+          format: 'table'
+          exit-code: '1'
+          severity: 'CRITICAL,HIGH'
+
+      - name: Generate SBOM (Syft)
+        uses: anchore/sbom-action@v0
+        with:
+          path: ./
+          format: 'spdx-json'
+          output-file: 'sbom.spdx.json'
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@main
+
+      - name: Sign Artifact (Mock Image)
+        run: |
+          # In a real pipeline, we would sign the actual container image
+          # Here we demonstrate the principle with a mock tag
+          echo "Signing artifact with Cosign..."
+          # cosign sign --yes ghcr.io/${{ github.repository }}/ops-api:latest
+
+      - name: Report to OpsShield API
+        if: always()
+        run: |
+          IMAGE_HASH=$(sha256sum backend/Dockerfile | cut -d ' ' -f 1)
+          SBOM_HASH=$(sha256sum sbom.spdx.json | cut -d ' ' -f 1)
+          
+          echo "Reporting to OpsShield API..."
+          echo "Image Hash: sha256:$IMAGE_HASH"
+          echo "SBOM Hash: sha256:$SBOM_HASH"
+          
+          # Placeholder for the actual curl command
+          # curl -X POST "https://api.opsshield.com/artifacts/" \
+          #   -H "Content-Type: application/json" \
+          #   -d "{\"image_hash\": \"sha256:$IMAGE_HASH\", \"sbom_hash\": \"sha256:$SBOM_HASH\", \"builder_id\": \"${{ github.repository }}\"}"
