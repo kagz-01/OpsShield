@@ -9,6 +9,12 @@ on:
 permissions:
   id-token: write   # Required for Sigstore keyless signing
   contents: read    # Required for checkout
+  packages: write   # Required to push to GHCR
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME_API: ${{ github.repository }}/ops-api
+  IMAGE_NAME_DASHBOARD: ${{ github.repository }}/ops-dashboard
 
 jobs:
   security-scan:
@@ -39,34 +45,74 @@ jobs:
           exit-code: '1'
           severity: 'CRITICAL,HIGH'
 
+  build-and-push:
+    needs: security-scan
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Metadata for API
+        id: meta-api
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_API }}
+
+      - name: Build and Push API Image
+        id: build-api
+        uses: docker/build-push-action@v5
+        with:
+          context: ./backend
+          push: true
+          tags: ${{ steps.meta-api.outputs.tags }}
+          labels: ${{ steps.meta-api.outputs.labels }}
+
+      - name: Extract Metadata for Dashboard
+        id: meta-dashboard
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_DASHBOARD }}
+
+      - name: Build and Push Dashboard Image
+        id: build-dashboard
+        uses: docker/build-push-action@v5
+        with:
+          context: ./dashboard
+          push: true
+          tags: ${{ steps.meta-dashboard.outputs.tags }}
+          labels: ${{ steps.meta-dashboard.outputs.labels }}
+
       - name: Generate SBOM (Syft)
         uses: anchore/sbom-action@v0
         with:
           path: ./
-          format: 'spdx-json'
-          output-file: 'sbom.spdx.json'
+          format: spdx-json
+          output-file: sbom.spdx.json
 
       - name: Install Cosign
-        uses: sigstore/cosign-installer@main
+        uses: sigstore/cosign-installer@v3.5.0
 
-      - name: Sign Artifact (Mock Image)
+      - name: Sign API Image
         run: |
-          # In a real pipeline, we would sign the actual container image
-          # Here we demonstrate the principle with a mock tag
-          echo "Signing artifact with Cosign..."
-          # cosign sign --yes ghcr.io/${{ github.repository }}/ops-api:latest
+          cosign sign --yes ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_API }}@${{ steps.build-api.outputs.digest }}
+
+      - name: Sign Dashboard Image
+        run: |
+          cosign sign --yes ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_DASHBOARD }}@${{ steps.build-dashboard.outputs.digest }}
 
       - name: Report to OpsShield API
         if: always()
         run: |
-          IMAGE_HASH=$(sha256sum backend/Dockerfile | cut -d ' ' -f 1)
-          SBOM_HASH=$(sha256sum sbom.spdx.json | cut -d ' ' -f 1)
-          
           echo "Reporting to OpsShield API..."
-          echo "Image Hash: sha256:$IMAGE_HASH"
-          echo "SBOM Hash: sha256:$SBOM_HASH"
-          
-          # Placeholder for the actual curl command
-          # curl -X POST "https://api.opsshield.com/artifacts/" \
+          # In a real scenario, this would be an actual API call
+          # curl -X POST "${{ secrets.OPS_SHIELD_API_URL }}/artifacts/" \
           #   -H "Content-Type: application/json" \
-          #   -d "{\"image_hash\": \"sha256:$IMAGE_HASH\", \"sbom_hash\": \"sha256:$SBOM_HASH\", \"builder_id\": \"${{ github.repository }}\"}"
+          #   -d "{\"image_hash\": \"${{ steps.build-api.outputs.digest }}\", \"sbom_hash\": \"$(sha256sum sbom.spdx.json | cut -d ' ' -f 1)\", \"builder_id\": \"github-actions\"}"
