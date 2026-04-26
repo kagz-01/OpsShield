@@ -58,7 +58,8 @@ def create_artifact(
     new_artifact = ArtifactModel(
         image_hash=artifact.image_hash,
         sbom_hash=artifact.sbom_hash,
-        builder_id=artifact.builder_id
+        builder_id=artifact.builder_id,
+        provenance_url=artifact.provenance_url
     )
     db.add(new_artifact)
     db.commit()

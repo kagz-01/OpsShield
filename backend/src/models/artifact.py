@@ -12,3 +12,4 @@ class ArtifactModel(Base):
     registered_at = Column(DateTime, default=datetime.utcnow)
     is_valid = Column(Boolean, default=True)
     blockchain_tx_hash = Column(String, nullable=True) # Anchoring reference
+    provenance_url = Column(String, nullable=True) # SLSA reference

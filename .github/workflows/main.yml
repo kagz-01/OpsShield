@@ -108,11 +108,25 @@ jobs:
         run: |
           cosign sign --yes ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_DASHBOARD }}@${{ steps.build-dashboard.outputs.digest }}
 
+      - name: Generate SLSA Provenance
+        uses: slsa-framework/slsa-github-generator/.github/actions/generate-manifest@v2.0.0
+        with:
+          artifact-path: sbom.spdx.json
+
       - name: Report to OpsShield API
         if: always()
         run: |
+          PROVENANCE_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           echo "Reporting to OpsShield API..."
+          echo "API Digest: ${{ steps.build-api.outputs.digest }}"
+          echo "Provenance: $PROVENANCE_URL"
+          
           # In a real scenario, this would be an actual API call
           # curl -X POST "${{ secrets.OPS_SHIELD_API_URL }}/artifacts/" \
           #   -H "Content-Type: application/json" \
-          #   -d "{\"image_hash\": \"${{ steps.build-api.outputs.digest }}\", \"sbom_hash\": \"$(sha256sum sbom.spdx.json | cut -d ' ' -f 1)\", \"builder_id\": \"github-actions\"}"
+          #   -d "{
+          #     \"image_hash\": \"${{ steps.build-api.outputs.digest }}\",
+          #     \"sbom_hash\": \"$(sha256sum sbom.spdx.json | cut -d ' ' -f 1)\",
+          #     \"builder_id\": \"github-actions\",
+          #     \"provenance_url\": \"$PROVENANCE_URL\"
+          #   }"
